@@ -620,5 +620,9 @@
  "Relatar problema": "Reportar un problema",
  "Há uma versão nova do app.": "Hay una versión nueva de la app.",
  "Atualizar": "Actualizar",
- "copiam e colam": "copian y pegan"
+ "copiam e colam": "copian y pegan",
+ "Toque no nome para entrar no cômodo · arraste para girar · dois dedos para zoom": "Toca el nombre para entrar al ambiente · arrastra para girar · dos dedos para zoom",
+ "Toque no chão para andar até lá · arraste para olhar": "Toca el piso para caminar hasta allá · arrastra para mirar",
+ "Arraste um deles para mover todos. Toque em um móvel para pôr ou tirar da seleção.": "Arrastra uno de ellos para moverlos todos. Toca un mueble para agregarlo a la selección o quitarlo.",
+ "Arraste um deles para mover todos. Shift + clique em um móvel para pôr ou tirar da seleção.": "Arrastra uno de ellos para moverlos todos. Shift + clic en un mueble para agregarlo a la selección o quitarlo."
 }

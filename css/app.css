@@ -128,7 +128,7 @@ input[type=range] { padding: 0; border: 0; background: none; accent-color: var(-
   #props { max-height: none; flex: 0 1 auto; } #abas #fechaPainel { flex: 0 0 40px; }
   #zoom { bottom: auto; top: 50%; right: 8px; transform: translateY(-50%); } #chips { bottom: 10px; max-width: calc(100% - 16px); } #chips button { padding: 0 9px; }
   #ir3d { top: auto; bottom: 10px; left: 0; right: 0; padding: 0 10px; max-height: none; flex-direction: row; scrollbar-width: none; } #dica3d { bottom: 52px; } #joy { bottom: 100px; }
-  #mapa { right: 10px; bottom: 96px; } .topo3d { gap: 6px; } .topo3d button { padding: 0 10px; font-size: 13px; } .topo3d .ico { padding: 0; }
+  #mapa { right: 10px; bottom: 96px; } .topo3d { gap: 6px; flex-wrap: nowrap; left: 0; right: 0; top: 10px; padding: 0 10px 4px; overflow-x: auto; scrollbar-width: none; pointer-events: auto; } .topo3d::-webkit-scrollbar { display: none; } .topo3d > * { flex: none; } .topo3d button { padding: 0 10px; font-size: 13px; } .topo3d .ico { padding: 0; }
   input, select { font-size: 16px !important; }
   .modelos { grid-template-columns: repeat(2, minmax(0, 1fr)); } .topo3d #sai3d span { display: none; } dialog { padding: 16px; }
 }

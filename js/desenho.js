@@ -325,7 +325,7 @@ export function desenha(g, proj, faces, v, op = {}) {
     const meta = metaDe(c, proj.comodos), p = S(c.centro), larg = Math.sqrt(Math.max(0, c.area)) * z / u;
     if (larg < 34) continue;
     const t = larg < 80 ? 10.5 : 13.5;
-    const xs = c.contorno.map(q => q.x), [linhas, tam] = cabeNome(g, meta?.nome || 'Cômodo', (Math.max(...xs) - Math.min(...xs)) * z / u - 6, t), alto = tam + 2;
+    const xs = c.contorno.map(q => q.x), [linhas, tam] = cabeNome(g, tr(meta?.nome || 'Cômodo'), (Math.max(...xs) - Math.min(...xs)) * z / u - 6, t), alto = tam + 2;
     linhas.forEach((l, i) => texto(l, p.x, p.y + (8 - (linhas.length - i) * alto) * u, tam, K.texto, 650));
     texto(m(c.area / 100) + ' m²', p.x, p.y + 8 * u, Math.min(tam, t - 1.5), K.sub, 500);
   }

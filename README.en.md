@@ -4,7 +4,7 @@
 
 Draw your house floor plan, see it in 3D, walk through the rooms and estimate building materials and cost. Free, no sign-up, on desktop or phone.
 
-**Open:** https://paulomunari.com.br/planta-baixa/?lang=en
+**Open:** https://paulomunari.com.br/planta-baixa/en/
 
 ![Floor plan of a 3-bedroom house in Arqo](img/en/planta.jpg)
 

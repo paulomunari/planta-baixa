@@ -2,37 +2,6 @@
 import { LANG, urlIdioma } from './i18n.js';
 
 const $ = s => document.querySelector(s);
-const URL_APP = 'https://paulomunari.com.br/planta-baixa/';
-
-const CAB = {
-  en: {
-    title: 'Free online floor plan maker with 3D | Arqo',
-    desc: 'Draw your house floor plan, see it in 3D, walk through the rooms and estimate building materials and cost: flooring, paint, blocks, foundation, electrical and plumbing. Free, no sign-up, on desktop or phone.',
-    og: 'Arqo: draw your house floor plan and see it in 3D, free',
-    alt: 'Floor plan of a 3-bedroom house and the same house in 3D, in Arqo',
-    loc: 'en_US',
-  },
-  es: {
-    title: 'Planos de casa online gratis con 3D | Arqo',
-    desc: 'Dibuja el plano de tu casa, mírala en 3D, recorre los ambientes y calcula materiales y costo de obra: piso, pintura, bloques, cimientos, electricidad y plomería. Gratis, sin registro, en la computadora o el celular.',
-    og: 'Arqo: dibuja el plano de tu casa y mírala en 3D, gratis',
-    alt: 'Plano de una casa de 3 dormitorios y la misma casa en 3D, en Arqo',
-    loc: 'es_LA',
-  },
-};
-
-// Cabeçalho da página no idioma escolhido
-if (CAB[LANG]) {
-  const c = CAB[LANG], meta = (sel, v) => { const e = document.querySelector(sel); if (e) e.setAttribute('content', v); };
-  document.title = c.title;
-  meta('meta[name="description"]', c.desc);
-  meta('meta[property="og:title"]', c.og); meta('meta[name="twitter:title"]', c.og);
-  meta('meta[property="og:description"]', c.desc); meta('meta[name="twitter:description"]', c.desc);
-  meta('meta[property="og:image:alt"]', c.alt);
-  meta('meta[property="og:url"]', `${URL_APP}?lang=${LANG}`);
-  meta('meta[property="og:locale"]', c.loc);
-  const can = $('link[rel="canonical"]'); if (can) can.href = `${URL_APP}?lang=${LANG}`;
-}
 
 // Seletor de idioma: mantém a planta do link (#p=...)
 const idiomas = [...document.querySelectorAll('.idiomas a')];
@@ -42,7 +11,6 @@ idiomas.forEach((a, i) => a.addEventListener('keydown', e => {
   const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
   if (d) { e.preventDefault(); idiomas[(i + d + idiomas.length) % idiomas.length].focus(); }
 }));
-document.querySelectorAll('[data-termos]').forEach(a => { if (LANG !== 'pt') a.href = `termos.html?lang=${LANG}`; });
 
 // Sugestão discreta de idioma (nunca redireciona)
 try {
@@ -79,7 +47,7 @@ export function evento(nome, dados = {}) { try { if (window.gtag) gtag('event', 
 // Modo offline: o service worker guarda os arquivos; avisa quando há versão nova
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost' && 'serviceWorker' in navigator && new URLSearchParams(location.search).has('sw')) {
   const tinha = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.register(new URL('../sw.js', import.meta.url)).catch(() => {});
   let mostrou = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!tinha || mostrou) return; mostrou = true;

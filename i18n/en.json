@@ -620,5 +620,9 @@
  "Relatar problema": "Report a problem",
  "Há uma versão nova do app.": "A new version of the app is available.",
  "Atualizar": "Update",
- "copiam e colam": "copy and paste"
+ "copiam e colam": "copy and paste",
+ "Toque no nome para entrar no cômodo · arraste para girar · dois dedos para zoom": "Tap the name to enter the room · drag to rotate · two fingers to zoom",
+ "Toque no chão para andar até lá · arraste para olhar": "Tap the floor to walk there · drag to look around",
+ "Arraste um deles para mover todos. Toque em um móvel para pôr ou tirar da seleção.": "Drag one of them to move all. Tap a piece to add it to or remove it from the selection.",
+ "Arraste um deles para mover todos. Shift + clique em um móvel para pôr ou tirar da seleção.": "Drag one of them to move all. Shift + click a piece to add it to or remove it from the selection."
 }

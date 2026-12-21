@@ -1,15 +1,17 @@
 // Idiomas: o texto em português é a chave. en.json e es.json trazem a tradução de cada frase,
-// com {n} no lugar dos números. O endereço principal abre sempre em português; ?lang=en|es troca.
+// com {n} no lugar dos números. O endereço principal abre sempre em português; /en/ e /es/ trazem os outros idiomas.
 export const IDIOMAS = ['pt', 'en', 'es'];
-export const LANG = (() => { const l = new URLSearchParams(globalThis.location?.search ?? '').get('lang'); return IDIOMAS.includes(l) ? l : 'pt'; })();
+export const LANG = (globalThis.location?.pathname ?? '').match(/\/(en|es)\/(?:index\.html)?$/)?.[1] ?? 'pt';
 export const LOC = { pt: 'pt-BR', en: 'en-US', es: 'es-419' }[LANG];
 
 let D = {};
 const falta = new Set();
 const depura = new URLSearchParams(globalThis.location?.search ?? '').has('i18n');
 if (LANG !== 'pt' && globalThis.document) {
-  try { D = await (await fetch(`i18n/${LANG}.json`)).json(); } catch (e) { D = {}; }
+  try { D = await (await fetch(new URL(`../i18n/${LANG}.json`, import.meta.url))).json(); } catch (e) { D = {}; }
 }
+// No modo de teste (?i18n), não acusa as frases que o HTML de /en/ e /es/ já traz traduzidas
+const prontas = new Set(depura ? Object.values(D).map(v => v.replace(/\d+(?:[.,]\d+)*/g, '{n}')) : []);
 if (depura) window.__falta = falta;
 
 const NUM = /\d+(?:[.,]\d+)*/g;
@@ -18,7 +20,11 @@ const LETRA = /[A-Za-zÀ-ú]{2}/;
 /** Traduz uma frase. Mantém os espaços das pontas e os números do texto original. */
 export function t(s) {
   if (LANG === 'pt' || s == null) return s;
-  s = String(s);
+  return traduz(D, String(s), k => { if (depura && !prontas.has(k)) falta.add(k); });
+}
+
+/** Tradução pelo dicionário `D`; chama `semTraducao` com a frase que não estiver nele. */
+export function traduz(D, s, semTraducao) {
   const n = s.replace(/\s+/g, ' ').trim();
   if (!n || !LETRA.test(n)) return s;
   let v = D[n];
@@ -26,7 +32,7 @@ export function t(s) {
     const nums = [];
     const k = n.replace(NUM, x => (nums.push(x), '{n}'));
     v = D[k];
-    if (v == null) { if (depura) falta.add(k); return s; }
+    if (v == null) { semTraducao(k); return s; }
     let i = 0; v = v.replace(/\{n\}/g, () => nums[i++] ?? '');
   }
   const ini = s.match(/^\s*/)[0], fim = s.match(/\s*$/)[0];
@@ -35,9 +41,8 @@ export function t(s) {
 
 /** Endereço desta página em outro idioma (mantém o # com a planta). */
 export function urlIdioma(l) {
-  const u = new URL(location.href);
-  if (l === 'pt') u.searchParams.delete('lang'); else u.searchParams.set('lang', l);
-  return u.pathname + u.search + u.hash;
+  const raiz = new URL('../', import.meta.url).pathname;
+  return raiz + (l === 'pt' ? '' : l + '/') + location.search + location.hash;
 }
 
 // Tradução automática da página: textos e atributos, inclusive o que o app desenhar depois.
@@ -62,7 +67,6 @@ function arvore(raiz) {
 }
 
 if (LANG !== 'pt' && globalThis.document) {
-  document.documentElement.lang = LANG === 'en' ? 'en' : 'es';
   arvore(document.body);
   new MutationObserver(lista => {
     for (const r of lista) {

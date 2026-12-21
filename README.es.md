@@ -4,7 +4,7 @@
 
 Dibuja el plano de tu casa, mírala en 3D, recorre los ambientes y calcula los materiales y el costo de la obra. Gratis, sin registro, en la computadora o el celular.
 
-**Abrir:** https://paulomunari.com.br/planta-baixa/?lang=es
+**Abrir:** https://paulomunari.com.br/planta-baixa/es/
 
 ![Plano de una casa de 3 dormitorios en Arqo](img/es/planta.jpg)
 

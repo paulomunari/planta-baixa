@@ -237,7 +237,7 @@ main[hidden] { display: none; }
   document.querySelectorAll('main[data-lang]').forEach(function (m) { m.hidden = m.dataset.lang !== l; });
   document.documentElement.lang = l;
   document.title = l === 'en' ? 'Terms of use and privacy | Arqo' : 'Términos de uso y privacidad | Arqo';
-  document.querySelectorAll('a[href="./"]').forEach(function (a) { a.href = './?lang=' + l; }); })();
+  document.querySelectorAll('a[href="./"]').forEach(function (a) { a.href = './' + l + '/'; }); })();
 </script>
 </body>
 </html>
