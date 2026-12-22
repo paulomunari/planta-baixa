@@ -1,6 +1,6 @@
 // Modo offline: busca primeiro na internet e usa a cópia guardada só sem conexão ou se a rede passar de 3 s.
 // Aumente VERSAO a cada publicação.
-const VERSAO = 'arqo-3';
+const VERSAO = 'arqo-4';
 const ARQUIVOS = [
   './', 'index.html', 'en/', 'es/', 'termos.html', 'css/app.css', 'logo.svg', 'favicon.ico', 'site.webmanifest',
   'favicon-48.png', 'img/icone-96.png', 'img/icone-192.png', 'img/icone-512.png', 'img/apple-touch-icon.png',

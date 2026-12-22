@@ -11,6 +11,11 @@ button:disabled { opacity: .38; cursor: default; }
 :focus-visible { outline: 2px solid var(--cor); outline-offset: 1px; }
 svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; pointer-events: none; }
 .ico { width: 38px; padding: 0; }
+/* Botão de tema: sol no claro, lua no escuro */
+#bTema .sol, #bTema .lua { transform-box: view-box; transform-origin: center; transition: transform .5s ease, opacity .5s ease; }
+#bTema .lua { transform: rotate(-90deg) scale(0); opacity: 0; }
+[data-tema="escuro"] #bTema .lua { transform: none; opacity: 1; }
+[data-tema="escuro"] #bTema .sol { transform: rotate(90deg) scale(0); opacity: 0; }
 .forte { background: var(--cor); border-color: var(--cor); color: var(--cor-txt); font-weight: 650; }
 .forte:hover { background: var(--cor); filter: brightness(1.08); }
 input, select { width: 100%; min-width: 0; height: 36px; padding: 0 9px; border: 1px solid var(--borda); border-radius: 8px; background: var(--campo); }
