@@ -11,16 +11,22 @@ Desenhe a planta da sua casa, veja em 3D, ande pelos cômodos e calcule os mater
 ## Recursos
 
 - Planta com medidas: cômodos, paredes, portas, janelas e mais de 40 móveis, que se arrumam sozinhos.
-- Casas prontas para começar (kitnet, 1, 2 e 3 quartos, lote estreito e loja) ou a sua planta em foto no fundo.
-- Visão 3D: maquete, passeio pela casa, luz da manhã à noite, telhado e foto realista.
-- Lista de materiais com custo: piso, tinta, blocos, reboco, telhado, fundação, colunas e vigas, elétrica, hidráulica, muro, portões e calçada.
-- PDF em escala, imagem, arquivo e link para compartilhar (a planta vai dentro do link).
+- Vários andares: sobrado ou prédio com até 20 pavimentos, com escada reta, em L ou em U e elevador.
+- Andar repetido para prédio: desenhe uma vez e diga quantas vezes ele se repete.
+- Modelos prontos para começar (kitnet, casas de 1, 2 e 3 quartos, lote estreito, loja, sobrado e prédio) ou a sua planta em foto no fundo.
+- Visão 3D: maquete, passeio pela casa, luz da manhã à noite, telhado e foto realista. Com mais de um andar, dá para ver um andar de cada vez e subir pela escada.
+- Lista de materiais com custo: piso, tinta, blocos, reboco, telhado, fundação, colunas e vigas, elétrica, hidráulica, muro, portões e calçada. Com 3 ou mais pavimentos, a estrutura fica fora da conta, porque depende do projeto de um engenheiro.
+- PDF em escala, com uma folha por andar, imagem, arquivo e link para compartilhar (a planta vai dentro do link).
 - Em português, inglês e espanhol. Funciona sem internet depois da primeira visita.
 - As plantas ficam só no seu navegador.
 
 | 3D | Andar pela casa | Materiais |
 |---|---|---|
 | ![Maquete 3D](img/maquete.jpg) | ![Passeio pela sala em 3D](img/passeio.jpg) | ![Lista de materiais](img/materiais.jpg) |
+
+| Sobrado | Prédio |
+|---|---|
+| ![Sobrado em 3D com os dois andares e a escada](img/sobrado.jpg) | ![Prédio de cinco pavimentos em 3D](img/predio.jpg) |
 
 As quantidades são estimativas para orçamento e não substituem o projeto de um arquiteto ou engenheiro.
 

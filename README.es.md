@@ -11,16 +11,22 @@ Dibuja el plano de tu casa, mírala en 3D, recorre los ambientes y calcula los m
 ## Funciones
 
 - Plano con medidas: ambientes, paredes, puertas, ventanas y más de 40 muebles que se acomodan solos.
-- Casas listas para empezar (monoambiente, 1, 2 y 3 dormitorios, terreno angosto y local) o la foto de tu plano de fondo.
-- Vista 3D: maqueta, recorrido por la casa, luz de la mañana a la noche, techo y foto realista.
-- Lista de materiales con costo: piso, pintura, bloques, revoque, techo, cimientos, columnas y vigas, electricidad, plomería, muro, portones y vereda.
-- PDF a escala, imagen, archivo y enlace para compartir (el plano va dentro del enlace).
+- Varios pisos: casa de dos pisos o edificio de hasta 20 pisos, con escalera recta, en L o en U y ascensor.
+- Piso repetido para edificios: dibújalo una vez e indica cuántas veces se repite.
+- Modelos listos para empezar (monoambiente, casas de 1, 2 y 3 dormitorios, terreno angosto, local, casa de dos pisos y edificio) o la foto de tu plano de fondo.
+- Vista 3D: maqueta, recorrido por la casa, luz de la mañana a la noche, techo y foto realista. Con más de un piso, puedes ver un piso a la vez y subir por la escalera.
+- Lista de materiales con costo: piso, pintura, bloques, revoque, techo, cimientos, columnas y vigas, electricidad, plomería, muro, portones y vereda. Con 3 pisos o más, la estructura queda fuera del cálculo, porque depende del proyecto de un ingeniero.
+- PDF a escala, con una hoja por piso, imagen, archivo y enlace para compartir (el plano va dentro del enlace).
 - En portugués, inglés y español. Funciona sin internet después de la primera visita.
 - Tus planos se quedan solo en tu navegador.
 
 | 3D | Recorrido | Materiales |
 |---|---|---|
 | ![Maqueta 3D](img/es/maquete.jpg) | ![Recorrido por la sala](img/es/passeio.jpg) | ![Lista de materiales](img/es/materiais.jpg) |
+
+| Casa de dos pisos | Edificio |
+|---|---|
+| ![Casa de dos pisos en 3D con la escalera](img/es/sobrado.jpg) | ![Edificio de cinco pisos en 3D](img/es/predio.jpg) |
 
 Las cantidades son estimaciones para presupuesto, basadas en la práctica de construcción de Brasil, y no reemplazan el proyecto de un arquitecto o ingeniero.
 
