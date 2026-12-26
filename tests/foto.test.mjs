@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { arvoreCaixas } from '../js/foto.js';
+import { arvoreAosPoucos, arvoreCaixas } from '../js/foto.js';
 
 test('a árvore de caixas acha o mesmo triângulo que a busca um por um', () => {
   let s = 5; const al = () => (s = s * 16807 % 2147483647) / 2147483647, n = 900, pos = new Float32Array(n * 9);
@@ -18,4 +18,9 @@ test('a árvore de caixas acha o mesmo triângulo que a busca um por um', () => 
     }
     assert.ok(Math.abs(cru - arv) < 1e-4);
   }
+});
+test('montada aos poucos, a árvore é a mesma e devolve o controle no meio', () => {
+  let s = 9; const al = () => (s = s * 16807 % 2147483647) / 2147483647, pos = Float32Array.from({ length: 9 * 20000 }, () => al() * 20), g = arvoreAosPoucos(pos); let voltas = 0, r;
+  while (!(r = g.next()).done) voltas++;
+  assert.ok(voltas > 3); assert.deepEqual(r.value, arvoreCaixas(pos));
 });

@@ -1,8 +1,10 @@
 import { LOC, t as tr } from './i18n.js';
 // Desenho da planta em 2D. Usado na tela, nas imagens e no PDF.
-import { dist, metaDe } from './geo.js';
+import { brutas, dist, metaDe } from './geo.js';
 import { caixaCasa, partes, recuos } from './terreno.js';
 import { MOVEIS, formas } from './moveis.js';
+import { LAJE } from './andares.js';
+import { contorno, degraus, medidas, subida, vao } from './escada.js';
 
 export const m = (cm, casas = 2) => (cm / 100).toLocaleString(LOC, { minimumFractionDigits: casas, maximumFractionDigits: casas });
 export const PISOS = {
@@ -138,6 +140,107 @@ function carimbaMovel(g, o, z, px) {
   g.drawImage(c, -o.l / 2 - b, -o.p / 2 - b, c.width / zf, c.height / zf);
 }
 
+/* ---------- andares: nomes, cópias e vãos (sem DOM) ---------- */
+/** Do piso deste andar ao piso do de cima. Aceita um andar da obra ou a vista dele. */
+export const alturaDe = a => (a.peDireito ?? a.cfg?.peDireito ?? 270) + LAJE;
+const nomeAuto = (n, vezes) => !n ? 'Térreo' : vezes > 1 ? 'Andar tipo' : n + 'º andar';
+const ehAuto = a => !a.nome?.trim() || /^(?:Térreo|\d+º andar)$/.test(a.nome) || a.vezes > 1 && /^(Andar tipo|Tipo)$/.test(a.nome);
+/** Como mostrar cada andar: nome, se ele é automático (e pode ser traduzido), número do pavimento e, no andar repetido, a faixa. */
+export function rotulos(obra) {
+  let n = 0;
+  return obra.andares.map(a => { const v = a.vezes || 1, auto = ehAuto(a), r = { nome: auto ? nomeAuto(n, v) : a.nome, auto, n, faixa: v > 1 ? `${n}º ao ${n + v - 1}º` : '' }; n += v; return r; });
+}
+/** Depois de mexer na lista de andares: o térreo não se repete, e os nomes automáticos acompanham a posição. */
+export function acertaAndares(obra) {
+  const t = obra.andares[0]; if (t.vezes > 1) { if (ehAuto(t)) t.nome = ''; t.vezes = 1; }
+  rotulos(obra).forEach((r, i) => { obra.andares[i].nome = r.nome; });
+}
+/** Cópia de um andar com ids novos. O elevador fica de fora, porque ele já atravessa os andares de cima, e a foto de fundo também. */
+export function copiaAndar(a, novoId, vale = () => true) {
+  const { fundo, ...c } = JSON.parse(JSON.stringify(a)), ids = new Map(c.paredes.map(w => [w.id, novoId()])), novo = o => ({ ...o, id: novoId() });
+  return { ...c, id: novoId(), nome: '', vezes: 1, paredes: c.paredes.map(w => ({ ...w, id: ids.get(w.id) })), aberturas: c.aberturas.filter(o => ids.has(o.parede)).map(o => ({ ...novo(o), parede: ids.get(o.parede) })),
+    moveis: c.moveis.filter(vale).map(novo), comodos: c.comodos.map(novo), escadas: (c.escadas || []).filter(e => e.tipo !== 'elevador').map(novo) };
+}
+/** Só as paredes de fora, sem portas nem janelas. Se nada está fechado, vão todas. */
+export function paredesExternas(paredes, faces, novoId) {
+  const fora = faces.externos.filter(x => !x.interno); if (!fora.length) return paredes.map(w => ({ ...w, id: novoId(), a: { ...w.a }, b: { ...w.b } }));
+  const l = [];
+  for (const k of fora.flatMap(x => x.lados).sort((a, b) => a.parede === b.parede ? a.t0 - b.t0 : a.parede < b.parede ? -1 : 1)) {
+    const u = l.at(-1); if (u?.parede === k.parede && k.t0 - u.t1 <= 1) u.t1 = Math.max(u.t1, k.t1); else l.push({ parede: k.parede, t0: k.t0, t1: k.t1 });
+  }
+  return l.map(k => {
+    const w = paredes.find(p => p.id === k.parede), c = dist(w.a, w.b) || 1, em = t => t < 1 ? { ...w.a } : t > c - 1 ? { ...w.b } : { x: w.a.x + (w.b.x - w.a.x) * t / c, y: w.a.y + (w.b.y - w.a.y) * t / c };
+    return { ...w, id: novoId(), a: em(k.t0), b: em(k.t1) };
+  });
+}
+/** Vãos no piso do andar i: das escadas do andar de baixo e dos elevadores de todos os de baixo. */
+export const vaosEm = (obra, i) => vaosDe(obra.andares.slice(0, i), i - 1);
+/** Vãos que estes andares abrem para cima: todos os elevadores e as escadas do andar `chega`. */
+const vaosDe = (andares, chega) => andares.flatMap((a, j) => (a.escadas || []).filter(e => e.tipo === 'elevador' || j === chega).map(e => ({ e, alt: alturaDe(a), pts: vao(e, alturaDe(a)) })));
+/** Vãos no piso do pavimento n (de pavimentos). No andar repetido, da segunda vez em diante, a escada que chega é a do próprio andar. */
+export const vaosNo = (obra, pavs, n) => { const p = pavs[n], de = pavs[n - 1]; return p.rep ? vaosDe(obra.andares.slice(0, p.i + 1), de.i) : vaosEm(obra, p.i); };
+/** Chão que a escada ocupa. No L, o canto que sobra fica livre. */
+export const pegada = (e, alt) => e.tipo === 'L' ? vao(e, alt) : contorno(e, alt);
+/** O mesmo chão, ou o vão no piso de cima, em retângulos { x, y, l, p, rot }, para ver o que bate nele. */
+export function placas(e, alt, soVao) {
+  const pts = (soVao ? vao : pegada)(e, alt), q = e.inv ? [...pts].reverse() : pts;
+  const ret = (a, b, c) => ({ x: (a.x + c.x) / 2, y: (a.y + c.y) / 2, l: dist(a, b), p: dist(b, c), rot: Math.atan2(b.y - a.y, b.x - a.x) });
+  if (q.length === 4) return [ret(q[0], q[1], q[2])];
+  return [ret(q[0], q[1], q[2]), ret(q[5], q[4], q[3])];
+}
+
+/** Lugar livre que a porta do elevador pede, no lado de baixo da caixa (gira com ele). */
+export const frenteElevador = e => { const r = e.rot || 0; return { x: e.x - Math.sin(r) * 118, y: e.y + Math.cos(r) * 118, l: 90, p: 70, rot: r }; };
+
+/** Escada ou elevador vistos de cima, em coordenadas da planta. */
+export function desenhaEscada(g, e, alt, px) {
+  g.save(); g.lineJoin = 'round'; g.lineCap = 'butt'; const fina = Math.max(.8, px);
+  if (e.tipo === 'elevador') {
+    const { l, p } = medidas(e, alt), a = l / 2, b = p / 2; g.translate(e.x, e.y); g.rotate(e.rot);
+    comSombra(g, () => { g.fillStyle = '#c3cad0'; g.fillRect(-a, -b, l, p); }); g.strokeStyle = TRACO; g.lineWidth = fina * 1.4; g.strokeRect(-a, -b, l, p);
+    g.fillStyle = '#eef1f3'; g.fillRect(-a + 12, -b + 12, l - 24, p - 24); g.lineWidth = fina; g.strokeRect(-a + 12, -b + 12, l - 24, p - 24);
+    g.beginPath(); g.moveTo(-a + 12, -b + 12); g.lineTo(a - 12, b - 12); g.moveTo(a - 12, -b + 12); g.lineTo(-a + 12, b - 12); g.stroke();
+    // porta no lado de baixo, como o pé das escadas: vão claro na caixa, duas folhas e a seta de entrada
+    g.fillStyle = '#ffffff'; g.fillRect(-46, b - 12, 92, 13); g.fillStyle = '#2b3440'; g.fillRect(-46, b - 7, 45, 5); g.fillRect(1, b - 7, 45, 5);
+    g.beginPath(); g.moveTo(0, b - 26); g.lineTo(-13, b - 15); g.lineTo(13, b - 15); g.closePath(); g.fill(); g.restore(); return;
+  }
+  const ds = degraus(e, alt), n = ds.length, linha = subida(e, alt).slice(0, -1);
+  comSombra(g, () => { g.beginPath(); caminho(g, pegada(e, alt)); g.fillStyle = '#d9cfbd'; g.fill(); });
+  ds.forEach((d, i) => { g.save(); g.translate(d.x, d.y); g.rotate(d.rot); g.fillStyle = clareia('#c4b190', .3 + .5 * i / n); g.fillRect(-d.l / 2, -d.p / 2, d.l, d.p); g.strokeStyle = TRACO; g.lineWidth = fina; g.strokeRect(-d.l / 2, -d.p / 2, d.l, d.p); g.restore(); });
+  g.beginPath(); caminho(g, pegada(e, alt)); g.strokeStyle = 'rgba(43,52,64,.8)'; g.lineWidth = fina * 1.4; g.stroke();
+  // seta de subida: bolinha no pé, ponta na chegada
+  const cor = '#2b3440', a = linha.at(-2), b = linha.at(-1), t = Math.atan2(b.y - a.y, b.x - a.x), k = Math.max(9, 7 * px); g.strokeStyle = g.fillStyle = cor; g.lineWidth = Math.max(1.6, 1.3 * px);
+  g.beginPath(); linha.forEach((q, i) => i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y)); g.stroke();
+  g.beginPath(); g.arc(linha[0].x, linha[0].y, Math.max(3.5, 2.6 * px), 0, 7); g.fill();
+  g.beginPath(); g.moveTo(b.x, b.y); for (const s of [-1, 1]) g.lineTo(b.x - Math.cos(t + s * .5) * k * 1.6, b.y - Math.sin(t + s * .5) * k * 1.6); g.closePath(); g.fill();
+  g.restore();
+}
+/** Vão no piso, tracejado e com X. */
+function desenhaVao(g, v, K, px) {
+  g.save(); g.beginPath(); caminho(g, v.pts); g.fillStyle = K.papel; g.globalAlpha = .82; g.fill(); g.globalAlpha = 1;
+  g.strokeStyle = K.fora; g.lineWidth = Math.max(1.2, 1.3 * px); g.setLineDash([9 * px, 5 * px]); g.stroke(); g.lineWidth = Math.max(.7, .8 * px); g.beginPath();
+  for (const r of placas(v.e, v.alt, true)) { const c = Math.cos(r.rot), s = Math.sin(r.rot), em = (i, j) => [r.x + i * r.l / 2 * c - j * r.p / 2 * s, r.y + i * r.l / 2 * s + j * r.p / 2 * c]; for (const i of [1, -1]) { g.moveTo(...em(-i, -1)); g.lineTo(...em(i, 1)); } }
+  g.stroke(); g.restore();
+}
+/** Andar de baixo em cinza: só paredes e aberturas. */
+function desenhaGuia(g, a, px) {
+  const cor = 'rgba(112,124,138,.4)', porEsp = new Map(); g.save(); g.lineCap = 'butt';
+  for (const { w, a: ini, b: fim } of pontas(a.paredes)) {
+    const c = dist(w.a, w.b) || 1, u = { x: (w.b.x - w.a.x) / c, y: (w.b.y - w.a.y) / c }, l = porEsp.get(w.esp) || porEsp.set(w.esp, []).get(w.esp); let t = -ini;
+    for (const o of a.aberturas.filter(o => o.parede === w.id).sort((x, y) => x.t - y.t)) { l.push([w, u, t, o.t - o.larg / 2]); t = o.t + o.larg / 2; } l.push([w, u, t, c + fim]);
+  }
+  // um traço só por espessura: onde as paredes se cruzam, o cinza não escurece
+  g.strokeStyle = cor; for (const [esp, l] of porEsp) { g.lineWidth = esp; g.beginPath(); for (const [w, u, i, f] of l) if (f > i) { g.moveTo(w.a.x + u.x * i, w.a.y + u.y * i); g.lineTo(w.a.x + u.x * f, w.a.y + u.y * f); } g.stroke(); }
+  g.lineWidth = Math.max(1, px);
+  for (const o of a.aberturas) {
+    const w = a.paredes.find(p => p.id === o.parede); if (!w) continue; const p = pontoDe(o, w), e = w.esp / 2, l = o.larg / 2; g.save(); g.translate(p.x, p.y); g.rotate(p.ang); g.beginPath();
+    if (o.peitoril) g.rect(-l, -e, 2 * l, 2 * e);
+    else if (o.tipo === 'porta') { const h = o.inv ? l : -l, q = o.lado < 0 ? -1 : 1; g.moveTo(h, q * e); g.lineTo(h, q * (e + o.larg)); g.arc(h, q * e, o.larg, q * Math.PI / 2, o.inv ? Math.PI : 0, o.inv ? q < 0 : q > 0); }
+    else { g.moveTo(-l, -e); g.lineTo(l, -e); g.moveTo(-l, e); g.lineTo(l, e); } g.stroke(); g.restore();
+  }
+  g.restore();
+}
+
 /** Quanto cada ponta de parede avança para fechar o canto; cantos tortos ganham um disco. */
 export function pontas(paredes) {
   return paredes.map(w => {
@@ -153,16 +256,28 @@ export function pontas(paredes) {
   });
 }
 
-export function caixaDe(proj, faces) {
+/** terreo: { proj, faces } do térreo, quando a planta é de um andar de cima. As entradas do terreno dependem dele. */
+export function caixaDe(proj, faces, terreo) {
   const pts = [...faces.externos.flatMap(x => x.contorno), ...proj.paredes.flatMap(w => [w.a, w.b])];
   for (const o of proj.moveis) {
     const c = Math.abs(Math.cos(o.rot)), s = Math.abs(Math.sin(o.rot)), dx = (o.l * c + o.p * s) / 2, dy = (o.l * s + o.p * c) / 2;
     pts.push({ x: o.x - dx, y: o.y - dy }, { x: o.x + dx, y: o.y + dy });
   }
-  if (proj.terreno) { const { lote: a, faixa: b, calcada: c } = partes(proj.terreno, proj, faces); for (const r of [a, c]) pts.push({ x: r.x0, y: r.y0 }, { x: r.x1, y: r.y1 }); const f = proj.terreno.frente, q = { x: (a.x0 + a.x1) / 2, y: (a.y0 + a.y1) / 2 }; pts.push([{ x: q.x, y: b.y1 }, { x: b.x0 - 90, y: q.y }, { x: q.x, y: b.y0 - 90 }, { x: b.x1, y: q.y }][f]); }
+  for (const e of proj.escadas || []) pts.push(...contorno(e, alturaDe(proj)));
+  if (proj.terreno) { const { lote: a, faixa: b, calcada: c } = partes(proj.terreno, terreo?.proj || proj, terreo?.faces || faces); for (const r of [a, c]) pts.push({ x: r.x0, y: r.y0 }, { x: r.x1, y: r.y1 }); const f = proj.terreno.frente, q = { x: (a.x0 + a.x1) / 2, y: (a.y0 + a.y1) / 2 }; pts.push([{ x: q.x, y: b.y1 }, { x: b.x0 - 90, y: q.y }, { x: q.x, y: b.y0 - 90 }, { x: b.x1, y: q.y }][f]); }
   if (!pts.length) return null;
   const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+const pisos = new WeakMap();
+/** Área de piso de um cômodo, em m², sem os vãos de vaosEm: a mesma conta da lista de materiais. Só é refeita quando as paredes ou os vãos mudam. */
+export function areaPiso(c, proj, faces, vaos = []) {
+  if (!vaos.length) return c.area / 1e4;
+  // elevadores no mesmo lugar, em andares diferentes, são um só
+  const l = vaos.filter((v, i) => v.e.tipo !== 'elevador' || !vaos.slice(0, i).some(o => o.e.tipo === 'elevador' && dist(o.e, v.e) < 80)).map(v => v.pts), ch = JSON.stringify(l);
+  let r = pisos.get(faces); if (r?.ch !== ch) pisos.set(faces, r = { ch, l: brutas(proj, faces, { vaos: l }).comodos });
+  return r.l[faces.comodos.indexOf(c)].area;
 }
 
 /** Quebra o nome em duas linhas ou diminui a letra para não invadir o cômodo ao lado. */
@@ -183,21 +298,25 @@ function cabeNome(g, nome, larg, tam) {
 }
 
 const caixote = (g, r) => g.rect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
-function desenhaLote(g, q, t, K, px, zu, fd, marcado) {
+function desenhaLote(g, q, t, K, px, zu, fd, marcado, longe) {
   const enche = (r, cor, tipo) => { g.beginPath(); caixote(g, r); g.fillStyle = cor; g.globalAlpha = fd ? .3 : 1; g.fill(); g.globalAlpha = 1; if (tipo && !fd && zu > .12) { g.fillStyle = trama(g, tipo); g.fill(); } };
   enche(q.faixa, '#8d9196'); enche(q.calcada, '#d6d3cc', 'cinza'); enche(q.lote, '#bcd5a0', 'grama');
   for (const c of q.caminhos) { enche(c, '#d9d2c5', 'barro'); }
   // faixa tracejada da rua
   g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 9; g.setLineDash([120, 90]); const a = q.p(-380, -400), b = q.p(q.L + 380, -400); g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); g.setLineDash([]);
-  g.fillStyle = '#6d7681'; for (const r of q.muros) { g.beginPath(); caixote(g, r); g.fill(); }
+  g.globalAlpha = longe ? .4 : 1; g.fillStyle = '#6d7681'; for (const r of q.muros) { g.beginPath(); caixote(g, r); g.fill(); }
   for (const p of t.muro ? q.portoes : []) {
     g.strokeStyle = K.linha; g.lineWidth = 4; g.beginPath(); g.moveTo(p.a.x, p.a.y);
     if (p.tipo === 'carro') g.lineTo(p.b.x, p.b.y); else g.lineTo(p.a.x + p.n.x * p.larg, p.a.y + p.n.y * p.larg); g.stroke();
   }
-  g.beginPath(); caixote(g, q.lote); g.strokeStyle = marcado ? K.sel : '#59636f'; g.lineWidth = (marcado ? 3 : 1.2) * px; g.setLineDash(t.muro && !marcado ? [] : [10 * px, 5 * px]); g.stroke(); g.setLineDash([]);
+  g.beginPath(); caixote(g, q.lote); g.strokeStyle = marcado ? K.sel : '#59636f'; g.lineWidth = (marcado ? 3 : 1.2) * px; g.setLineDash(t.muro && !marcado ? [] : [10 * px, 5 * px]); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
 }
 
-/** v = { z: pixels por cm, ox, oy: posição da origem, l, a: tamanho da área, u: escala da interface } */
+/**
+ * Andares: op.vaos (de vaosEm) são os vãos no piso; op.guia, o andar de baixo em cinza; op.terreo, { proj, faces } do térreo para o terreno sair claro, só como guia.
+ * op.nomes false: sem o número de degraus, para miniaturas.
+ * v = { z: pixels por cm, ox, oy: posição da origem, l, a: tamanho da área, u: escala da interface }
+ */
 export function desenha(g, proj, faces, v, op = {}) {
   const K = op.cores || CLARO, u = v.u || 1, z = v.z, px = u / z, sel = op.sel;
   g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
@@ -221,8 +340,8 @@ export function desenha(g, proj, faces, v, op = {}) {
   }
   g.translate(v.ox, v.oy); g.scale(z, z);
 
-  const lote = proj.terreno && partes(proj.terreno, proj, faces);
-  if (lote) desenhaLote(g, lote, proj.terreno, K, px, z / u, fd, sel?.k === 'terreno');
+  const longe = op.terreo, chao = proj.terreno && partes(proj.terreno, longe?.proj || proj, longe?.faces || faces), lote = longe ? null : chao, alt = alturaDe(proj);
+  if (chao) desenhaLote(g, chao, proj.terreno, K, px, z / u, fd || longe, sel?.k === 'terreno', longe);
   if (lote && !fd) for (const x of faces.externos.filter(x => !x.interno)) { g.save(); g.beginPath(); caminho(g, x.contorno); g.shadowColor = 'rgba(25,30,38,.5)'; g.shadowBlur = 22 * z; g.shadowOffsetX = 5 * z; g.shadowOffsetY = 7 * z; g.fillStyle = '#cfcac0'; g.fill(); g.restore(); }
   for (const c of faces.comodos) {
     const meta = metaDe(c, proj.comodos);
@@ -232,25 +351,33 @@ export function desenha(g, proj, faces, v, op = {}) {
     if (sel?.k === 'comodo' && meta && meta.id === sel.id) { g.fillStyle = K.sel + '2e'; g.fill('evenodd'); }
   }
 
+  for (const v of op.vaos || []) if (v.e.tipo === 'elevador') { g.globalAlpha = .75; desenhaEscada(g, v.e, v.alt, px); g.globalAlpha = 1; } else desenhaVao(g, v, K, px);
+  if (op.guia) desenhaGuia(g, op.guia, px);
+
+  /** Tracejado do que está selecionado, com a alça de girar. */
+  const moldura = (l, p, alca) => {
+    g.strokeStyle = K.sel; g.lineWidth = 2 * px; g.setLineDash([6 * px, 4 * px]); g.strokeRect(-l / 2 - 4 * px, -p / 2 - 4 * px, l + 8 * px, p + 8 * px); g.setLineDash([]); if (!alca) return;
+    g.beginPath(); g.moveTo(0, p / 2 + 4 * px); g.lineTo(0, p / 2 + 26 * px); g.stroke();
+    g.beginPath(); g.arc(0, p / 2 + 26 * px, 7 * px, 0, 7); g.fillStyle = K.sel; g.fill();
+  };
+  const escada = e => {
+    desenhaEscada(g, e, alt, px);
+    if (op.bate?.has(e.id)) { g.beginPath(); caminho(g, pegada(e, alt)); g.fillStyle = 'rgba(208,32,32,.3)'; g.fill(); }
+    if (sel?.k === 'escada' && sel.id === e.id) { const { l, p } = medidas(e, alt); g.save(); g.translate(e.x, e.y); g.rotate(e.rot); moldura(l, p, true); g.restore(); }
+  };
   const movel = o => {
     if (!naTela(o.x, o.y, (o.l + o.p) / 2 + 40 * px)) return;
     g.save(); g.translate(o.x, o.y); g.rotate(o.rot);
     if (op.exato) desenhaMovel(g, o, Math.max(.6, px)); else carimbaMovel(g, o, z, px);
-    if (sel?.k === 'varios' && sel.ids.includes(o.id)) {
-      g.strokeStyle = K.sel; g.lineWidth = 2 * px; g.setLineDash([6 * px, 4 * px]); g.strokeRect(-o.l / 2 - 4 * px, -o.p / 2 - 4 * px, o.l + 8 * px, o.p + 8 * px); g.setLineDash([]);
-    }
+    if (sel?.k === 'varios' && sel.ids.includes(o.id)) moldura(o.l, o.p);
     if (op.bate?.has(o.id)) { g.fillStyle = 'rgba(208,32,32,.3)'; g.fillRect(-o.l / 2, -o.p / 2, o.l, o.p); }
-    if (sel?.k === 'movel' && sel.id === o.id) {
-      g.strokeStyle = K.sel; g.lineWidth = 2 * px; g.setLineDash([6 * px, 4 * px]);
-      g.strokeRect(-o.l / 2 - 4 * px, -o.p / 2 - 4 * px, o.l + 8 * px, o.p + 8 * px); g.setLineDash([]);
-      g.beginPath(); g.moveTo(0, o.p / 2 + 4 * px); g.lineTo(0, o.p / 2 + 26 * px); g.stroke();
-      g.beginPath(); g.arc(0, o.p / 2 + 26 * px, 7 * px, 0, 7); g.fillStyle = K.sel; g.fill();
-    }
+    if (sel?.k === 'movel' && sel.id === o.id) moldura(o.l, o.p, true);
     g.restore();
   };
   const nivel = o => o.tipo === 'tapete' ? -1 : o.a;
-  [...proj.moveis].sort((a, b) => nivel(a) - nivel(b)).forEach(movel);
-  if (op.fantasma) { g.globalAlpha = .6; movel(op.fantasma); g.globalAlpha = 1; }
+  const mv = [...proj.moveis].sort((a, b) => nivel(a) - nivel(b));
+  mv.filter(o => nivel(o) < 0).forEach(movel); (proj.escadas || []).forEach(escada); mv.filter(o => nivel(o) >= 0).forEach(movel);
+  if (op.fantasma) { g.globalAlpha = .6; (MOVEIS[op.fantasma.tipo] ? movel : escada)(op.fantasma); g.globalAlpha = 1; }
 
   const pts = pontas(proj.paredes);
   if (!fd) { g.strokeStyle = 'rgba(25,30,38,.09)'; g.lineCap = 'square'; for (const k of [12, 6]) { g.beginPath(); for (const { w } of pts) { g.moveTo(w.a.x, w.a.y); g.lineTo(w.b.x, w.b.y); } g.lineWidth = 15 + k; g.stroke(); } }
@@ -264,11 +391,12 @@ export function desenha(g, proj, faces, v, op = {}) {
 
   for (const o of proj.aberturas) {
     const w = proj.paredes.find(p => p.id === o.parede); if (!w) continue;
-    const p = pontoDe(o, w), e = w.esp, l = o.larg, marcada = sel?.k === 'abertura' && sel.id === o.id, cor = marcada ? K.sel : K.linha;
+    const p = pontoDe(o, w), e = w.esp, l = o.larg, marcada = sel?.k === 'abertura' && sel.id === o.id, cor = op.bate?.has(o.id) ? '#d02020' : marcada ? K.sel : K.linha;
     g.save(); g.translate(p.x, p.y); g.rotate(p.ang);
     g.fillStyle = K.vao; g.fillRect(-l / 2, -e / 2 - .4, l, e + .8);
     g.strokeStyle = g.fillStyle = cor; g.lineWidth = Math.max(1.4, px * 1.2); g.lineCap = 'butt';
     const li = (...q) => { g.beginPath(); for (let i = 0; i < q.length; i += 4) { g.moveTo(q[i], q[i + 1]); g.lineTo(q[i + 2], q[i + 3]); } g.stroke(); };
+    if (op.bate?.has(o.id)) { g.save(); g.fillStyle = 'rgba(208,32,32,.55)'; g.fillRect(-l / 2, -e / 2 - 3, l, e + 6); g.restore(); }
     li(-l / 2, -e / 2, -l / 2, e / 2, l / 2, -e / 2, l / 2, e / 2);
     if (o.peitoril) {
       g.strokeStyle = marcada ? K.sel : '#3d6c86';
@@ -288,9 +416,9 @@ export function desenha(g, proj, faces, v, op = {}) {
 
   g.setTransform(1, 0, 0, 1, 0, 0);
   const S = p => ({ x: p.x * z + v.ox, y: p.y * z + v.oy });
-  const texto = (t, x, y, tam, cor, peso = 500, ang = 0, halo = K.halo) => {
+  const texto = (t, x, y, tam, cor, peso = 500, ang = 0, halo = K.halo, pronto = false) => {
     if (x < -200 * u || y < -200 * u || x > v.l + 200 * u || y > v.a + 200 * u) return;
-    t = tr(t);
+    if (!pronto) t = tr(t);
     const fonte = `${peso} ${tam * u}px Inter, system-ui, "Segoe UI", sans-serif`, b = 4 * u, A = Math.ceil(tam * u * 1.5 + 2 * b);
     const pinta = q => {
       q.font = fonte; q.textAlign = 'center'; q.textBaseline = 'middle';
@@ -308,14 +436,22 @@ export function desenha(g, proj, faces, v, op = {}) {
   };
   const legivel = a => a > Math.PI / 2 + .01 ? a - Math.PI : a <= -Math.PI / 2 + .01 ? a + Math.PI : a;
 
+  /** Tamanho da letra para o nome de uma palavra só que não cabe deitado, mas cabe em pé. */
+  const emPe = c => {
+    const nome = tr(metaDe(c, proj.comodos)?.nome || 'Cômodo'), q = Math.sqrt(Math.max(0, c.area)) * z / u; if (q < 34 || z / u < .3 || nome.includes(' ')) return 0; // de muito longe, fica como está
+    const lado = k => { const l = c.contorno.map(p => p[k]); return (Math.max(...l) - Math.min(...l)) * z / u - 6; }, t = q < 80 ? 10.5 : 13.5;
+    if (!cabeNome(g, nome, lado('x'), t)[0][0].endsWith('…')) return 0;
+    const [[n], tam] = cabeNome(g, nome, lado('y'), t); return n === nome && lado('x') > tam * 2 + 2 ? tam : 0;
+  };
   if (op.cotas !== false) for (const c of faces.comodos) {
     const pts = c.contorno, vistos = new Set();
+    const pe = emPe(c);
     pts.forEach((a, i) => {
       const b = pts[(i + 1) % pts.length], d = dist(a, b), ang = Math.atan2(b.y - a.y, b.x - a.x);
       const ch = Math.round(d) + '|' + Math.round(((ang + Math.PI * 2) % Math.PI) * 50);
       if (d * z < 46 * u || (pts.length === 4 && vistos.has(ch))) return;
       const p = S({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }), k = 11 * u, n = S(c.centro), X = p.x - Math.sin(ang) * k, Y = p.y + Math.cos(ang) * k;
-      if (Math.abs(X - n.x) < 48 * u && Math.abs(Y - n.y) < 24 * u) return; // não cobre o nome do cômodo
+      if (Math.abs(X - n.x) < (pe ? 24 : 48) * u && Math.abs(Y - n.y) < (pe ? 48 : 24) * u) return; // não cobre o nome do cômodo
       vistos.add(ch);
       texto(m(d), X, Y, 10.5, K.sub, 500, legivel(ang));
     });
@@ -324,10 +460,17 @@ export function desenha(g, proj, faces, v, op = {}) {
   for (const c of faces.comodos) {
     const meta = metaDe(c, proj.comodos), p = S(c.centro), larg = Math.sqrt(Math.max(0, c.area)) * z / u;
     if (larg < 34) continue;
-    const t = larg < 80 ? 10.5 : 13.5;
+    const t = larg < 80 ? 10.5 : 13.5, area = m(areaPiso(c, proj, faces, op.vaos) * 100) + ' m²', pe = emPe(c);
+    if (pe) { const k = (pe / 2 + 1) * u; texto(tr(meta?.nome || 'Cômodo'), p.x - k, p.y, pe, K.texto, 650, -Math.PI / 2, K.halo, true); texto(area, p.x + k, p.y, Math.min(pe, t - 1.5), K.sub, 500, -Math.PI / 2); continue; }
     const xs = c.contorno.map(q => q.x), [linhas, tam] = cabeNome(g, tr(meta?.nome || 'Cômodo'), (Math.max(...xs) - Math.min(...xs)) * z / u - 6, t), alto = tam + 2;
-    linhas.forEach((l, i) => texto(l, p.x, p.y + (8 - (linhas.length - i) * alto) * u, tam, K.texto, 650));
-    texto(m(c.area / 100) + ' m²', p.x, p.y + 8 * u, Math.min(tam, t - 1.5), K.sub, 500);
+    linhas.forEach((l, i) => texto(l, p.x, p.y + (8 - (linhas.length - i) * alto) * u, tam, K.texto, 650, 0, K.halo, true)); // o nome já veio traduzido
+    texto(area, p.x, p.y + 8 * u, Math.min(tam, t - 1.5), K.sub, 500);
+  }
+
+  // número de degraus, no primeiro lance (no U, entre os dois)
+  if (op.nomes !== false) for (const e of [...(proj.escadas || []), ...(op.fantasma && !MOVEIS[op.fantasma.tipo] ? [op.fantasma] : [])]) {
+    const { n, l } = medidas(e, alt), cabe = (e.tipo === 'U' ? l : e.larg) * z / u; if (!n || cabe < 22) continue;
+    const ds = degraus(e, alt), q = S(e.tipo === 'U' ? e : ds[Math.floor((e.tipo === 'L' ? ds.findIndex(d => d.patamar) : n) / 2)]); texto(cabe > 66 ? n + ' degraus' : String(n), q.x, q.y, 11, CLARO.texto, 650);
   }
 
   // recuos, área do terreno e nome da rua

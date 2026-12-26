@@ -5,18 +5,26 @@ const LARG = 2048; // largura das texturas que guardam os dados
 /** Classes de material, na ordem usada pelo shader. */
 export const TIPOS = { fosco: 0, verniz: 1, metal: 2, espelho: 3, vidro: 4, folha: 5, luz: 6, piso: 7 };
 
+/** Acima disso a foto demora demais para começar. O limite técnico é 2^20: o índice do triângulo vai num float de 24 bits, junto com a quantidade. */
+export const MAX_TRIANGULOS = 600000;
+
 /** Árvore de caixas, para achar depressa onde cada raio bate. Devolve os nós e a ordem dos triângulos. */
-export function arvoreCaixas(pos) {
+export function arvoreCaixas(pos) { const g = arvoreAosPoucos(pos); for (;;) { const r = g.next(); if (r.done) return r.value; } }
+/** A mesma árvore em partes: devolve o controle a cada bloco de trabalho, para a página não travar com um prédio. */
+export function* arvoreAosPoucos(pos) {
   const n = pos.length / 9, ordem = new Uint32Array(n), cen = new Float32Array(n * 3), mn = new Float32Array(n * 3), mx = new Float32Array(n * 3), nos = [];
   for (let i = 0; i < n; i++) {
     ordem[i] = i;
     for (let k = 0; k < 3; k++) { const a = pos[i * 9 + k], b = pos[i * 9 + 3 + k], c = pos[i * 9 + 6 + k]; mn[i * 3 + k] = Math.min(a, b, c); mx[i * 3 + k] = Math.max(a, b, c); cen[i * 3 + k] = (mn[i * 3 + k] + mx[i * 3 + k]) / 2; }
   }
   const N = 14, conta = new Int32Array(N), cx = new Float32Array(N * 6), area = (x, y, z) => x * y + y * z + z * x;
-  const monta = (ini, fim, fundo) => {
-    const eu = nos.length / 8, a = [1e30, 1e30, 1e30], b = [-1e30, -1e30, -1e30], ca = [1e30, 1e30, 1e30], cb = [-1e30, -1e30, -1e30], q = fim - ini;
+  const pilha = n ? [[0, n, 0, -1]] : []; let feito = 0;
+  while (pilha.length) {
+    const [ini, fim, fundo, pai] = pilha.pop(), eu = nos.length / 8; if (pai >= 0) nos[pai * 8 + 3] = eu;
+    if ((feito += fim - ini) > 30000) { feito = 0; yield; }
+    const a = [1e30, 1e30, 1e30], b = [-1e30, -1e30, -1e30], ca = [1e30, 1e30, 1e30], cb = [-1e30, -1e30, -1e30], q = fim - ini;
     for (let i = ini; i < fim; i++) for (let k = 0, t = ordem[i] * 3; k < 3; k++, t++) { a[k] = Math.min(a[k], mn[t]); b[k] = Math.max(b[k], mx[t]); ca[k] = Math.min(ca[k], cen[t]); cb[k] = Math.max(cb[k], cen[t]); }
-    nos.push(a[0], a[1], a[2], ini, b[0], b[1], b[2], q); if (q <= 3 || fundo > 36) return;
+    nos.push(a[0], a[1], a[2], ini, b[0], b[1], b[2], q); if (q <= 3 || fundo > 36) continue;
     let melhor = q * area(b[0] - a[0], b[1] - a[1], b[2] - a[2]), eixo = -1, corte = 0;
     for (let k = 0; k < 3; k++) {
       const larg = cb[k] - ca[k]; if (larg < 1e-6) continue;
@@ -30,10 +38,9 @@ export function arvoreCaixas(pos) {
     }
     let m = ini;
     if (eixo >= 0) { const larg = cb[eixo] - ca[eixo]; for (let i = ini; i < fim; i++) if (Math.min(N - 1, (cen[ordem[i] * 3 + eixo] - ca[eixo]) / larg * N | 0) <= corte) { const t = ordem[i]; ordem[i] = ordem[m]; ordem[m++] = t; } }
-    else { if (q <= 8) return; m = (ini + fim) >> 1; }
-    nos[eu * 8 + 7] = 0; monta(ini, m, fundo + 1); nos[eu * 8 + 3] = nos.length / 8; monta(m, fim, fundo + 1);
-  };
-  if (n) monta(0, n, 0);
+    else { if (q <= 8) continue; m = (ini + fim) >> 1; }
+    nos[eu * 8 + 7] = 0; pilha.push([m, fim, fundo + 1, eu], [ini, m, fundo + 1, -1]); // o da esquerda vem logo depois do pai
+  }
   // cada nó passa a guardar as caixas dos dois filhos: metade das leituras. Folha vira -(início * 16 + quantidade)
   const q = nos.length / 8, novo = new Int32Array(q); let m = 0; for (let i = 0; i < q; i++) if (!nos[i * 8 + 7]) novo[i] = m++;
   const r = new Float32Array(Math.max(1, m) * 16), ref = i => nos[i * 8 + 7] ? -(nos[i * 8 + 3] * 16 + nos[i * 8 + 7]) : novo[i];
@@ -207,7 +214,9 @@ export function fotografa(tela, cena, { segundos = 14, minimo = 5, maximo = 220,
     const soma32 = gl.getExtension('EXT_float_blend'), par = gl.getExtension('KHR_parallel_shader_compile'), L = tela.width, A = tela.height;
     const faz = fs => { const p = gl.createProgram(); for (const [t, c] of [[gl.VERTEX_SHADER, VERTICE], [gl.FRAGMENT_SHADER, fs]]) { const s = gl.createShader(t); gl.shaderSource(s, c); gl.compileShader(s); gl.attachShader(p, s); p['s' + t] = s; } gl.linkProgram(p); return p; };
     const progs = [RAIOS, ALISA, REVELA, MEDE, PONTOS].map(faz);
-    const { nos, ordem } = arvoreCaixas(cena.pos), n = ordem.length; await respira();
+    const arv = arvoreAosPoucos(cena.pos); let parte = arv.next(), t0 = performance.now();
+    while (!parte.done) { if (performance.now() - t0 > 30) { await respira(); if (parado) return false; t0 = performance.now(); } parte = arv.next(); }
+    const { nos, ordem } = parte.value, n = ordem.length; await respira();
     const tri = new Float32Array(n * 12), atr = new Float32Array(n * 20);
     for (let i = 0; i < n; i++) {
       const o = ordem[i], p = cena.pos, a = o * 9, b = i * 12, c = i * 20, N = cena.nor, u = o * 6;

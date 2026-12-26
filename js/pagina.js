@@ -37,7 +37,7 @@ const consentir = v => {
 };
 $('#lgpdSim').addEventListener('click', () => consentir('sim'));
 $('#lgpdNao').addEventListener('click', () => consentir('nao'));
-$('#abreCookies')?.addEventListener('click', e => { e.preventDefault(); lgpd.hidden = false; });
+$('#abreCookies')?.addEventListener('click', e => { e.preventDefault(); e.target.closest('dialog')?.close(); lgpd.hidden = false; });
 let escolheu = null; try { escolheu = localStorage.getItem('consentimento'); } catch (e) {}
 if (!escolheu) lgpd.hidden = false;
 

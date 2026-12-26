@@ -1,8 +1,9 @@
 // Imagem de fundo: foto ou print de uma planta, usada como guia para desenhar por cima.
-// A imagem fica fora do projeto (que é copiado a cada Desfazer); o projeto só guarda o id, a posição e a escala.
+// A imagem fica fora da obra (que é copiada a cada Desfazer); cada andar só guarda o id, a posição e a escala da sua.
+// No navegador, cada imagem tem a sua chave. A chave antiga guardava uma só: é lida, mas nunca alterada.
 import { dist } from './geo.js';
 
-const CHAVE = 'planta.fundo', imagens = new Map();
+const ANTIGA = 'planta.fundo', PRE = 'planta.fundo.', imagens = new Map(), naoCoube = new Set();
 
 const abreImagem = src => new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error('imagem inválida')); i.src = src; });
 
@@ -21,17 +22,29 @@ export async function leImagem(arquivo, max = 1800) {
 export const imagemDe = id => imagens.get(id)?.img;
 export const dadosDe = id => imagens.get(id)?.dados;
 
-/** Guarda a imagem na memória e no navegador. Devolve false se não coube no navegador. */
-export function guarda(id, dados, img) {
-  imagens.set(id, { dados, img });
-  try { localStorage.setItem(CHAVE, JSON.stringify({ id, dados })); return true; } catch { try { localStorage.removeItem(CHAVE); } catch {} return false; }
+const antiga = () => { try { return JSON.parse(localStorage.getItem(ANTIGA) || 'null'); } catch { return null; } };
+
+/** Apaga do navegador as imagens que nenhum andar usa mais, porque o espaço é dividido com o resto do site. Na memória elas ficam, para o Desfazer. */
+export function limpaFundos(emUso) {
+  let foi = false;
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith(PRE) && !emUso(k.slice(PRE.length))) { localStorage.removeItem(k); foi = true; } } catch {}
+  if (foi) naoCoube.clear();
 }
-/** Carrega a imagem de um projeto: da memória, do arquivo aberto ou do navegador. */
+/** Garante no navegador uma imagem que está na memória. Devolve false se não coube; as outras ficam como estão. */
+export function garante(id) {
+  const i = imagens.get(id); if (!i) return false;
+  try { if (localStorage.getItem(PRE + id) !== null) return true; } catch { return false; }
+  if (!naoCoube.has(id)) try { localStorage.setItem(PRE + id, i.dados); return true; } catch { naoCoube.add(id); }
+  return antiga()?.id === id;
+}
+/** Guarda a imagem na memória e no navegador. Devolve false se não coube no navegador. */
+export function guarda(id, dados, img) { imagens.set(id, { dados, img }); return garante(id); }
+/** Carrega a imagem de um andar: da memória, do arquivo aberto ou do navegador. */
 export async function recupera(id, dados) {
   if (imagens.has(id)) return true;
   try {
-    if (!dados) { const s = JSON.parse(localStorage.getItem(CHAVE) || 'null'); if (s?.id !== id) return false; dados = s.dados; }
-    if (!/^data:image\/jpeg;base64,[\w+/=]+$/.test(dados)) return false;
+    if (!dados) { dados = localStorage.getItem(PRE + id); if (!dados) { const s = antiga(); if (s?.id !== id) return false; dados = s.dados; } }
+    if (typeof dados !== 'string' || !/^data:image\/jpeg;base64,[\w+/=]+$/.test(dados)) return false;
     guarda(id, dados, await abreImagem(dados)); return true;
   } catch { return false; }
 }

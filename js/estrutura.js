@@ -1,4 +1,4 @@
-// Estrutura usual de casa térrea: sapatas, vigas baldrame, colunas e vigas do topo. Contas puras, sem DOM. Entrada em cm, saída em m.
+// Estrutura usual de casa: sapatas, vigas baldrame, colunas e vigas do topo. Contas puras, sem DOM. Entrada em cm, saída em m.
 const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 export const SAPATA = { lado: .8, alt: .3 }, VIGA = { larg: .15, alt: .3 };
 
@@ -29,21 +29,25 @@ export function malha(paredes) {
   return { pts, segs };
 }
 
+/** Sacos de 50 kg para o concreto da estrutura, com 10% de perda. */
+export const cimentoEstrutura = conc => Math.ceil(conc * 350 * 1.1 / 50 - 1e-9) + 0;
+
 /**
  * Colunas de 15 × 30 cm nos encontros de parede e no máximo a cada `cada` m, com uma sapata de 80 × 80 × 30 cm em cada uma;
  * viga de 15 × 30 cm embaixo (baldrame) e em cima de todas as paredes. Concreto 1:2:3, tudo com 10% de perda.
  * Aço: 4 barras de 10 mm em vigas e colunas, estribos de 5 mm e malha de 8 mm nas sapatas.
+ * No andar de cima (terreo = false) não há sapata nem baldrame, só colunas e a viga do topo.
  */
-export function estruturaCasa(paredes, pd, cada) {
+export function estruturaCasa(paredes, pd, cada, terreo = true) {
   const { pts, segs } = malha(paredes), k = 1.1, sec = VIGA.larg * VIGA.alt, comp = segs.reduce((s, g) => s + g.c, 0) / 100;
   const colunas = pts.length + segs.reduce((s, g) => s + Math.max(0, Math.ceil(g.c / 100 / cada - 1e-9) - 1), 0);
-  const altCol = Math.max(0, pd - VIGA.alt) + .5; // desce 50 cm até a sapata
-  const sapatas = colunas * SAPATA.lado ** 2 * SAPATA.alt, concCol = colunas * sec * altCol, viga = comp * sec, conc = sapatas + concCol + 2 * viga;
-  const barra = .617, estribo = .78 * .154, acoViga = comp * (4 * barra * 1.1 + estribo / .15), acoCol = colunas * ((altCol + .6) * 4 * barra + Math.ceil(altCol / .15) * estribo), acoSap = colunas * 12 * SAPATA.lado * .395;
+  const nv = terreo ? 2 : 1, altCol = Math.max(0, pd - VIGA.alt) + (terreo ? .5 : 0); // no térreo, desce 50 cm até a sapata
+  const sapatas = terreo ? colunas * SAPATA.lado ** 2 * SAPATA.alt : 0, concCol = colunas * sec * altCol, viga = comp * sec, conc = sapatas + concCol + nv * viga;
+  const barra = .617, estribo = .78 * .154, acoViga = comp * (4 * barra * 1.1 + estribo / .15), acoCol = colunas * ((altCol + .6) * 4 * barra + Math.ceil(altCol / .15) * estribo), acoSap = terreo ? colunas * 12 * SAPATA.lado * .395 : 0;
   return {
     estColunas: colunas, estComp: comp, estSapatas: sapatas, estConcCol: concCol, estViga: viga, estConcreto: conc,
-    estCimento: Math.ceil(conc * 350 * k / 50 - 1e-9) + 0, estAreia: conc * .55 * k, estBrita: conc * .75 * k, estAco: (2 * acoViga + acoCol + acoSap) * k,
-    estForma: (comp * VIGA.alt * 4 + colunas * .9 * altCol) * k,
+    estCimento: cimentoEstrutura(conc), estAreia: conc * .55 * k, estBrita: conc * .75 * k, estAco: (nv * acoViga + acoCol + acoSap) * k,
+    estForma: (comp * VIGA.alt * (2 * nv) + colunas * .9 * altCol) * k,
     // o que colunas e viga do topo ocupam na parede, e não leva bloco
     estParede: comp * VIGA.alt + colunas * .3 * Math.max(0, pd - VIGA.alt),
   };

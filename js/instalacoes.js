@@ -22,9 +22,13 @@ export function rede(pts) {
   return s;
 }
 
-/** Pontos, fios, canos e peças. As tomadas seguem o mínimo da NBR 5410 para casas. */
-export function calculaInstalacoes(proj, faces) {
-  if (!faces.comodos.length) return {};
+/**
+ * Pontos, fios, canos e peças de um andar, sem a caixa-d'água. As tomadas seguem o mínimo da NBR 5410 para casas.
+ * luz: por aqui entra a luz da rua (com o ponto da fachada); agua: por aqui entra a água e sai o esgoto.
+ * Sem agua, o esgoto do andar vai até o tubo de queda, no meio da área molhada.
+ */
+export function instalacoesAndar(proj, faces, { luz: entraLuz = true, agua: entraAgua = true } = {}) {
+  if (!faces.comodos.length) return { r: {}, quartos: 0, molhado: false, banhos: 0 };
   const pd = (proj.cfg?.peDireito || CFG.peDireito) / 100, casa = caixaCasa(faces, proj), meio = { x: (casa.x0 + casa.x1) / 2, y: (casa.y0 + casa.y1) / 2 }, t = proj.terreno, k = 1.1;
   const cs = faces.comodos.map(c => {
     const nome = metaDe(c, proj.comodos)?.nome, ms = proj.moveis.filter(o => dentro(o, c.contorno)), uso = usoDe(nome, ms.map(o => o.tipo));
@@ -39,7 +43,7 @@ export function calculaInstalacoes(proj, faces) {
   /* ---------- elétrica ---------- */
   const luzes = c => Math.max(1, Math.ceil(c.area / 15 - 1e-9));
   const tomadas = c => c.uso === 'cozinha' || c.uso === 'servico' ? Math.max(2, Math.ceil(c.per / 3.5 - 1e-9)) : c.uso === 'seco' && c.area > 6 ? Math.ceil(c.per / 5 - 1e-9) : 1;
-  const molhada = c => c.uso === 'cozinha' || c.uso === 'servico', fora = t ? 1 : 0;
+  const molhada = c => c.uso === 'cozinha' || c.uso === 'servico', fora = t && entraLuz ? 1 : 0, jardim = t && entraAgua ? 1 : 0;
   r.luzes = total(luzes) + fora; r.interruptores = cs.length + fora; r.tomadas = total(tomadas); r.chuveiros = conta('box');
   const tmMolhadas = total(c => molhada(c) ? tomadas(c) : 0);
   r.cirLuz = Math.ceil(r.luzes / 10); r.cirTomada = Math.ceil((r.tomadas - tmMolhadas) / 10) + Math.ceil(tmMolhadas / 5); r.circuitos = r.cirLuz + r.cirTomada + r.chuveiros;
@@ -49,23 +53,29 @@ export function calculaInstalacoes(proj, faces) {
   const lado = c => Math.sqrt(c.area) / 2, luz = tronco + total(c => lado(c) * luzes(c) + pd - 1.1) + fora * 4, tom = tronco + total(c => tomadas(c) * (lado(c) + pd - .3));
   const chuv = pecas.filter(p => p.tipo === 'box').reduce((s, p) => s + andar(p, quadro) / 100 + (pd - 1.3) + (pd - 2.2), 0);
   r.fio15 = luz * 3 * k; r.fio25 = tom * 3 * k; r.fio6 = chuv * 3 * k;
-  const lote = t && partes(t, proj, faces), rua = lote && lote.p(lote.L / 2, 0), entrada = rua ? andar(rua, quadro) / 100 + pd : 0;
+  const lote = t && partes(t, proj, faces), rua = lote && lote.p(lote.L / 2, 0), entrada = rua && entraLuz ? andar(rua, quadro) / 100 + pd : 0;
   r.fio10 = entrada * 3 * k; r.eletroduto = (luz + tom - tronco + chuv + entrada) * k;
 
   /* ---------- hidráulica ---------- */
-  const molhados = cs.filter(c => c.agua.length), banhos = cs.filter(c => c.uso === 'banho'); if (!molhados.length) return r;
-  r.vasos = conta('vaso'); r.cubas = conta('pia', 'bancada'); r.tanques = conta('tanque'); r.torneiras = r.cubas + r.tanques + conta('lava') + fora; r.pontosAgua = pecas.length + fora;
-  const pessoas = 2 * Math.max(1, cs.filter(c => c.uso === 'seco' && /quarto|suite|dormitorio/.test(semAcento(c.nome))).length), precisa = pessoas * 150; r.pessoas = pessoas;
-  r.caixaAgua = [500, 1000, 1500, 2000, 3000, 5000].find(v => v >= precisa) || Math.ceil(precisa / 5000) * 5000;
+  const molhados = cs.filter(c => c.agua.length), banhos = cs.filter(c => c.uso === 'banho'), quartos = cs.filter(c => c.uso === 'seco' && /quarto|suite|dormitorio/.test(semAcento(c.nome))).length;
+  if (!molhados.length) return { r, quartos, molhado: false, banhos: 0 };
+  r.vasos = conta('vaso'); r.cubas = conta('pia', 'bancada'); r.tanques = conta('tanque'); r.torneiras = r.cubas + r.tanques + conta('lava') + jardim; r.pontosAgua = pecas.length + jardim;
   // água fria: caixa d'água sobre a área molhada, tronco pelo teto e uma descida em cada peça
   const m = { x: molhados.reduce((s, c) => s + c.centro.x, 0) / molhados.length, y: molhados.reduce((s, c) => s + c.centro.y, 0) / molhados.length };
   const desce = { box: pd - 2.1 + 1, vaso: pd - .2, pia: pd - .6, bancada: pd - 1.1, tanque: pd - 1.1, lava: pd - .9 };
-  const aguaM = rede([m, ...molhados.map(c => c.centro)]) / 100 + molhados.reduce((s, c) => s + rede([c.centro, ...c.agua]) / 100, 0) + pecas.reduce((s, p) => s + desce[p.tipo], 0) + (rua ? andar(rua, m) / 100 + pd + 1 : 0);
+  const aguaM = rede([m, ...molhados.map(c => c.centro)]) / 100 + molhados.reduce((s, c) => s + rede([c.centro, ...c.agua]) / 100, 0) + pecas.reduce((s, p) => s + desce[p.tipo], 0) + (rua && entraAgua ? andar(rua, m) / 100 + pd + 1 : 0);
   r.cano25 = aguaM * k; r.regGaveta = molhados.length; r.regPressao = conta('box');
   // esgoto: sai para a rua; sem terreno, até a parede mais perto
-  const saida = rua || [{ x: m.x, y: casa.y0 }, { x: m.x, y: casa.y1 }, { x: casa.x0, y: m.y }, { x: casa.x1, y: m.y }].sort((a, b) => andar(a, m) - andar(b, m))[0];
+  const saida = !entraAgua ? m : rua || [{ x: m.x, y: casa.y0 }, { x: m.x, y: casa.y1 }, { x: casa.x0, y: m.y }, { x: casa.x1, y: m.y }].sort((a, b) => andar(a, m) - andar(b, m))[0];
   const vs = pecas.filter(p => p.tipo === 'vaso'), grosso = [saida, ...(vs.length ? vs : [m])];
   r.esgoto100 = rede(grosso) / 100 * k; r.esgoto50 = pecas.filter(p => p.tipo !== 'vaso').reduce((s, p) => s + Math.min(...grosso.map(g => andar(p, g))) / 100 + .5, 0) * k;
-  r.ralos = banhos.length + cs.filter(c => c.uso === 'servico').length; r.caixaGordura = conta('bancada') ? 1 : 0; r.caixaInspecao = Math.max(1, Math.ceil(r.esgoto100 / 15)); r.ventilacao = vs.length ? banhos.length * (pd + 1) * k : 0;
-  return r;
+  r.ralos = banhos.length + cs.filter(c => c.uso === 'servico').length; r.caixaGordura = conta('bancada') ? 1 : 0; r.caixaInspecao = entraAgua ? Math.max(1, Math.ceil(r.esgoto100 / 15)) : 0; r.ventilacao = vs.length ? banhos.length * (pd + 1) * k : 0;
+  return { r, quartos, molhado: true, banhos: vs.length ? banhos.length : 0 };
 }
+/** Caixa-d'água para 1 dia de uso, com 2 pessoas por quarto e 150 L por pessoa. */
+export function reserva(quartos) {
+  const pessoas = 2 * Math.max(1, quartos), precisa = pessoas * 150;
+  return { pessoas, caixaAgua: [500, 1000, 1500, 2000, 3000, 5000].find(v => v >= precisa) || Math.ceil(precisa / 5000) * 5000 };
+}
+/** Elétrica e hidráulica de uma planta de um andar só. */
+export function calculaInstalacoes(proj, faces) { const { r, quartos, molhado } = instalacoesAndar(proj, faces); return molhado ? { ...r, ...reserva(quartos) } : r; }

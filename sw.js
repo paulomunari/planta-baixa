@@ -1,12 +1,12 @@
 // Modo offline: busca primeiro na internet e usa a cópia guardada só sem conexão ou se a rede passar de 3 s.
 // Aumente VERSAO a cada publicação.
-const VERSAO = 'arqo-4';
+const VERSAO = 'arqo-6';
 const ARQUIVOS = [
   './', 'index.html', 'en/', 'es/', 'termos.html', 'css/app.css', 'logo.svg', 'favicon.ico', 'site.webmanifest',
   'favicon-48.png', 'img/icone-96.png', 'img/icone-192.png', 'img/icone-512.png', 'img/apple-touch-icon.png',
   'i18n/en.json', 'i18n/es.json',
-  'js/app.js', 'js/caminho.js', 'js/cena3d.js', 'js/desenho.js', 'js/estrutura.js', 'js/foto.js', 'js/fundo.js',
-  'js/geo.js', 'js/i18n.js', 'js/instalacoes.js', 'js/link.js', 'js/malhas.js', 'js/mobilia.js', 'js/moveis.js',
+  'js/andares.js', 'js/app.js', 'js/caminho.js', 'js/cena3d.js', 'js/desenho.js', 'js/escada.js', 'js/estrutura.js', 'js/foto.js', 'js/fundo.js',
+  'js/geo.js', 'js/i18n.js', 'js/instalacoes.js', 'js/link.js', 'js/malhas.js', 'js/materiais.js', 'js/mobilia.js', 'js/moveis.js',
   'js/pagina.js', 'js/projeto.js', 'js/terreno.js',
   'vendor/three.min.js',
 ];

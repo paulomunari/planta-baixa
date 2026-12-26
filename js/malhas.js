@@ -199,3 +199,30 @@ export function imagemFolhas() {
   g.lineWidth = 2.5; g.strokeStyle = 'rgba(120,130,90,.5)'; for (let y = -60; y < 300; y += 24) for (const k of [-1, 1]) { g.beginPath(); g.moveTo(384, y); g.quadraticCurveTo(384 + k * 70, y - 12, 384 + k * 128, y - 56); g.stroke(); }
   return c;
 }
+
+/** Triângulos [{x,y}, ...] de um polígono, com furos. */
+export function triangulos(pts, furos = []) {
+  const s = new T.Shape(), liga = (k, l) => l.forEach((p, i) => i ? k.lineTo(p.x, p.y) : k.moveTo(p.x, p.y)); liga(s, pts);
+  for (const f of furos) { const h = new T.Path(); liga(h, f); s.holes.push(h); }
+  const g = new T.ShapeGeometry(s), P = g.attributes.position.array, I = g.index.array, r = [];
+  for (let i = 0; i < I.length; i += 3) r.push([0, 1, 2].map(k => ({ x: P[I[i + k] * 3], y: P[I[i + k] * 3 + 1] })));
+  g.dispose(); return r;
+}
+const areaDe = l => l.reduce((s, p, i) => { const q = l[(i + 1) % l.length]; return s + p.x * q.y - q.x * p.y; }, 0) / 2;
+/** Tira de cada polígono convexo a parte coberta pelos furos (polígonos quaisquer). Continua certo quando o furo encosta na borda ou passa dela. */
+export function recorta(pecas, furos) {
+  for (const f of furos) for (const t of triangulos(f)) {
+    if (areaDe(t) < 0) t.reverse();
+    pecas = pecas.flatMap(peca => {
+      let resto = peca; const fora = [];
+      for (let i = 0; i < 3 && resto; i++) {
+        const a = t[i], b = t[(i + 1) % 3], c = Math.hypot(b.x - a.x, b.y - a.y) || 1, d = resto.map(p => ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / c), l = [[], []];
+        resto.forEach((p, j) => { const k = (j + 1) % resto.length, q = resto[k]; if (d[j] >= -1e-6) l[0].push(p); if (d[j] <= 1e-6) l[1].push(p); if (d[j] > 1e-6 && d[k] < -1e-6 || d[j] < -1e-6 && d[k] > 1e-6) { const u = d[j] / (d[j] - d[k]), m = { x: p.x + (q.x - p.x) * u, y: p.y + (q.y - p.y) * u }; l[0].push(m); l[1].push(m); } });
+        if (l[1].length > 2 && Math.abs(areaDe(l[1])) > .01) fora.push(l[1]);
+        resto = l[0].length > 2 && Math.abs(areaDe(l[0])) > .01 ? l[0] : null;
+      }
+      return resto ? fora : [peca];
+    });
+  }
+  return pecas;
+}

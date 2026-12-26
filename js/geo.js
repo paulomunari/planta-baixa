@@ -18,6 +18,23 @@ export function areaSinal(pts) {
 }
 export const perimetro = pts => pts.reduce((s, p, i) => s + dist(p, pts[(i + 1) % pts.length]), 0);
 
+/** Área em comum entre dois polígonos simples, em cm². Soma, com sinal, o encontro dos triângulos de cada um. */
+export function areaComum(p, q) {
+  const leque = l => l.slice(2).map((c, i) => { const t = [l[0], l[i + 1], c], a = areaSinal(t); return { t: a < 0 ? t.reverse() : t, s: Math.sign(a) }; }).filter(k => k.s);
+  const lado = (a, b, k) => (b.x - a.x) * (k.y - a.y) - (b.y - a.y) * (k.x - a.x);
+  const corta = (l, t) => {
+    for (let i = 0; i < 3 && l.length; i++) {
+      const a = t[i], b = t[(i + 1) % 3], r = [];
+      l.forEach((u, j) => { const v = l[(j + 1) % l.length], du = lado(a, b, u), dv = lado(a, b, v); if (du >= 0) r.push(u); if (du > 0 && dv < 0 || du < 0 && dv > 0) { const k = du / (du - dv); r.push({ x: u.x + (v.x - u.x) * k, y: u.y + (v.y - u.y) * k }); } });
+      l = r;
+    }
+    return l.length > 2 ? Math.abs(areaSinal(l)) : 0;
+  };
+  const tq = leque(q); let s = 0;
+  for (const a of leque(p)) for (const b of tq) s += a.s * b.s * corta(a.t, b.t);
+  return Math.abs(s);
+}
+
 export function dentro(p, pts) {
   let r = false;
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
@@ -184,40 +201,65 @@ export function telhado(contorno) {
   const meio = Math.min(l, a) / 2 + 50; return { laje: 0, aguas: 2 * Math.hypot(meio, meio * .32) * (Math.max(l, a) + 100) / 1e4 };
 }
 
-/** Quantidades por cômodo e totais. Áreas em m², comprimentos em m. */
-export function calcula(proj, faces = achaComodos(proj.paredes)) {
+/**
+ * Cobertura de um contorno, em m²; acima = contornos do pavimento de cima. Sem nada em cima, é o telhado de sempre.
+ * Coberto em parte, a sobra vira laje impermeabilizada; se ela for menos de 5% do contorno, não conta.
+ */
+export function cobertura(contorno, acima = []) {
+  const area = Math.abs(areaSinal(contorno)), coberto = acima.reduce((s, x) => s + areaComum(contorno, x), 0), sobra = area - coberto;
+  if (coberto <= area * .01) return telhado(contorno);
+  return { laje: sobra < area * .05 ? 0 : sobra / 1e4, aguas: 0 };
+}
+
+/**
+ * Quantidades de um pavimento, sem arredondar para embalagem fechada: podem ser somadas entre andares e depois passar por fecha().
+ * vaos: vãos de escada e elevador no piso; acima: contornos do pavimento de cima; terreo: leva a fundação.
+ * O teto conta inteiro: a parte de baixo da escada, que também é pintada, compensa o vão.
+ */
+export function brutas(proj, faces, { vaos = [], acima = [], terreo = true } = {}) {
   const cfg = { ...CFG, ...proj.cfg }, pd = cfg.peDireito / 100;
   const noLado = lados => proj.aberturas.filter(o => lados.some(l => l.parede === o.parede && o.t >= l.t0 && o.t < l.t1));
   const vao = l => l.reduce((s, o) => s + o.larg * Math.min(o.alt, cfg.peDireito) / 1e4, 0);
   const comodos = faces.comodos.map(c => {
+    const furo = vaos.reduce((s, v) => s + areaComum(v, c.contorno) - c.furos.reduce((t, f) => t + areaComum(v, f), 0), 0), area = Math.max(0, c.area - furo) / 1e4;
     const m = metaDe(c, proj.comodos), per = (perimetro(c.contorno) + c.furos.reduce((s, f) => s + perimetro(f), 0)) / 100;
     const ab = noLado([...c.lados, ...c.ladosFuros]);
     return {
-      nome: m?.nome || 'Cômodo', azulejo: !!m?.azulejo, compra: SEM_PISO.has(m?.piso) ? 0 : c.area / 1e4, cola: COM_COLA.has(m?.piso || 'claro') ? c.area / 1e4 : 0, contrapiso: m?.piso === 'grama' ? 0 : c.area / 1e4, area: c.area / 1e4, perimetro: per,
+      nome: m?.nome || 'Cômodo', azulejo: !!m?.azulejo, compra: SEM_PISO.has(m?.piso) ? 0 : area, cola: COM_COLA.has(m?.piso || 'claro') ? area : 0, contrapiso: m?.piso === 'grama' ? 0 : area, area, perimetro: per,
       parede: Math.max(0, per * pd - vao(ab)),
       rodape: m?.azulejo || m?.piso === 'grama' ? 0 : Math.max(0, per - ab.filter(o => !o.peitoril).reduce((s, o) => s + o.larg / 100, 0)),
     };
   });
-  const soma = (l, k) => l.reduce((s, c) => s + c[k], 0), k = 1 + cfg.perda / 100;
+  const soma = (l, k) => l.reduce((s, c) => s + c[k], 0);
   const piso = soma(comodos, 'area'), azulejo = soma(comodos.filter(c => c.azulejo), 'parede');
   const pintura = soma(comodos.filter(c => !c.azulejo), 'parede');
   const fora = faces.externos.filter(x => !x.interno);
   const externa = fora.reduce((s, x) => s + Math.max(0, perimetro(x.contorno) / 100 * pd - vao(noLado(x.lados))), 0);
   const alvenaria = Math.max(0, proj.paredes.reduce((s, w) => s + dist(w.a, w.b) / 100 * pd, 0) - vao(proj.aberturas));
   // massa 1:6 para assentar os blocos (1,5 cm) e, nas faces, chapisco de 0,5 cm e reboco de 2 cm; contrapiso de 4 cm, 1:4
-  const comprado = soma(comodos, 'compra'), contrapiso = soma(comodos, 'contrapiso'), faces2 = pintura + azulejo + externa, est = fora.length ? estruturaCasa(proj.paredes, pd, cfg.casaColuna) : { estParede: 0 }, areaBlocos = Math.max(0, alvenaria - est.estParede), massa = areaBlocos * .015 + faces2 * .02, colado = soma(comodos, 'cola') + azulejo;
-  const telh = fora.map(x => telhado(x.contorno)), aguas = telh.reduce((s, t) => s + t.aguas, 0), laje = telh.reduce((s, t) => s + t.laje, 0);
-  const litros = a => a * cfg.demaos / cfg.rendimento;
+  const comprado = soma(comodos, 'compra'), contrapiso = soma(comodos, 'contrapiso'), faces2 = pintura + azulejo + externa, est = fora.length ? estruturaCasa(proj.paredes, pd, cfg.casaColuna, terreo) : { estParede: 0 }, areaBlocos = Math.max(0, alvenaria - est.estParede), massa = areaBlocos * .015 + faces2 * .02, colado = soma(comodos, 'cola') + azulejo;
+  const telh = fora.map(x => cobertura(x.contorno, acima)), aguas = telh.reduce((s, t) => s + t.aguas, 0), laje = telh.reduce((s, t) => s + t.laje, 0);
   return {
-    ...est, areaBlocos, comodos, construida: soma(fora, 'area') / 1e4, piso, azulejo, pintura, teto: piso, externa, alvenaria,
-    cimento: Math.ceil((massa * 230 + faces2 * .005 * 450 + contrapiso * .04 * 300) * 1.1 / 50 - 1e-9) + 0, areia: ((massa + faces2 * .005) * 1.15 + contrapiso * .04 * 1.1) * 1.1,
-    colado, cola: Math.ceil(colado * 5 * k / 20 - 1e-9) + 0, rejunte: colado * .3 * k, telhado: aguas, telhas: Math.ceil(aguas * cfg.telhas * 1.1 - 1e-9) + 0, laje,
-    pisoCompra: comprado * k, caixas: Math.ceil(comprado * k / cfg.caixa - 1e-9) + 0, azulejoCompra: azulejo * k,
-    rodape: soma(comodos, 'rodape') * k, tinta: litros(pintura), tintaTeto: litros(piso), tintaExterna: litros(externa),
-    blocos: Math.ceil(areaBlocos * cfg.blocos * 1.05 - 1e-9) + 0,
+    est, comodos, areaBlocos, construida: soma(fora, 'area') / 1e4, piso, azulejo, pintura, teto: vaos.length ? faces.comodos.reduce((s, c) => s + c.area / 1e4, 0) : piso, externa, alvenaria,
+    massa, faces2, contrapiso, colado, comprado, aguas, laje, rodape: soma(comodos, 'rodape'),
     portas: proj.aberturas.filter(o => o.tipo !== 'vao' && !o.peitoril).length, janelas: proj.aberturas.filter(o => o.peitoril).length,
   };
 }
+/** Das quantidades brutas para a lista de compras: perdas, litros e embalagens fechadas. */
+export function fecha(b, cfg) {
+  const { est, comodos, areaBlocos, construida, piso, azulejo, pintura, teto, externa, alvenaria, massa, faces2, contrapiso, colado, comprado, aguas, laje, portas, janelas } = b;
+  const k = 1 + cfg.perda / 100, litros = a => a * cfg.demaos / cfg.rendimento;
+  return {
+    ...est, areaBlocos, comodos, construida, piso, azulejo, pintura, teto, externa, alvenaria,
+    cimento: Math.ceil((massa * 230 + faces2 * .005 * 450 + contrapiso * .04 * 300) * 1.1 / 50 - 1e-9) + 0, areia: ((massa + faces2 * .005) * 1.15 + contrapiso * .04 * 1.1) * 1.1,
+    colado, cola: Math.ceil(colado * 5 * k / 20 - 1e-9) + 0, rejunte: colado * .3 * k, telhado: aguas, telhas: Math.ceil(aguas * cfg.telhas * 1.1 - 1e-9) + 0, laje,
+    pisoCompra: comprado * k, caixas: Math.ceil(comprado * k / cfg.caixa - 1e-9) + 0, azulejoCompra: azulejo * k,
+    rodape: b.rodape * k, tinta: litros(pintura), tintaTeto: litros(teto), tintaExterna: litros(externa),
+    blocos: Math.ceil(areaBlocos * cfg.blocos * 1.05 - 1e-9) + 0, portas, janelas,
+  };
+}
+/** Quantidades por cômodo e totais de uma planta de um andar só. Áreas em m², comprimentos em m. */
+export const calcula = (proj, faces = achaComodos(proj.paredes)) => fecha(brutas(proj, faces), { ...CFG, ...proj.cfg });
 
 export const metaDe = (c, metas = []) => metas.find(m => dentro(m, c.eixo) && !c.furosEixo.some(f => dentro(m, f)));
 
@@ -267,11 +309,11 @@ function tiraTrechos(proj, fora, pula, novoId) {
 export const PRECOS = {
   piso: ['m²', (r, c) => r.caixas * c.caixa], rodape: ['m', r => r.rodape], azulejo: ['m²', r => r.azulejoCompra], tinta: ['L', r => r.tinta], tintaTeto: ['L', r => r.tintaTeto],
   tintaExterna: ['L', r => r.tintaExterna], blocos: ['un', r => r.blocos], portas: ['un', r => r.portas], janelas: ['un', r => r.janelas], obra: ['m²', r => r.construida],
-  cimento: ['saco', r => r.cimento], areia: ['m³', r => r.areia], cola: ['saco', r => r.cola], rejunte: ['kg', r => r.rejunte], telhas: ['un', r => r.telhas], madeirame: ['m²', r => r.telhado], laje: ['m²', r => r.laje], obraMuro: ['m²', r => r.muroArea],
+  cimento: ['saco', r => r.cimento], areia: ['m³', r => r.areia], cola: ['saco', r => r.cola], rejunte: ['kg', r => r.rejunte], telhas: ['un', r => r.telhas], madeirame: ['m²', r => r.telhado], laje: ['m²', r => r.laje], lajePiso: ['m²', r => r.lajePiso], escadaConcreto: ['m³', r => r.escadaConcreto], obraMuro: ['m²', r => r.muroArea],
   ...Object.fromEntries([['luzes', 'un'], ['interruptores', 'un'], ['tomadas', 'un'], ['caixinhas', 'un'], ['disjuntores', 'un'], ['fio15', 'm'], ['fio25', 'm'], ['fio6', 'm'], ['fio10', 'm'], ['eletroduto', 'm'], ['chuveiros', 'un'],
     ['cano25', 'm'], ['esgoto100', 'm'], ['esgoto50', 'm'], ['ventilacao', 'm'], ['regGaveta', 'un'], ['regPressao', 'un'], ['ralos', 'un'], ['caixaInspecao', 'un'], ['caixaGordura', 'un'], ['vasos', 'un'], ['cubas', 'un'], ['tanques', 'un'], ['torneiras', 'un'], ['pontosEletrica', 'ponto'], ['pontosAgua', 'ponto']].map(([k, u]) => [k, [u, r => r[k]]])),
   estCimento: ['saco', r => r.estCimento], estAreia: ['m³', r => r.estAreia], estBrita: ['m³', r => r.estBrita], estAco: ['kg', r => r.estAco], estForma: ['m²', r => r.estForma],
-  quadroLuz: ['un', r => r.circuitos ? 1 : 0], caixaAgua: ['un', r => r.caixaAgua ? 1 : 0],
+  quadroLuz: ['un', r => r.quadros || (r.circuitos ? 1 : 0)], caixaAgua: ['un', r => r.caixaAgua ? 1 : 0],
   cimentoMuro: ['saco', r => r.cimentoMuro], areiaMuro: ['m³', r => r.areiaMuro], britaMuro: ['m³', r => r.britaMuro], acoMuro: ['kg', r => r.acoMuro],
   blocosMuro: ['un', r => r.blocosMuro], capaMuro: ['m', r => r.capaMuro], tintaMuro: ['L', r => r.tintaMuro], portaoCarro: ['un', r => r.portaoCarro], portaoGente: ['un', r => r.portaoGente], calcada: ['m²', r => r.calcada],
 };
